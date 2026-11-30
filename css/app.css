@@ -556,30 +556,29 @@ textarea.input { height: auto; min-height: 160px; padding: 10px 12px; resize: ve
 @media (max-width: 860px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { display: none; }
-  .view { padding: 18px 18px 92px; }
+  .view { padding: 18px 18px 84px; }
   .tabbar {
-    display: grid; grid-template-columns: repeat(5, 1fr);
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
-    height: 64px; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-    background: var(--surface); border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 45;
+    height: 56px; min-height: 0; padding: 6px 6px calc(env(safe-area-inset-bottom));
+    overflow: visible; background: var(--surface); border-top: 1px solid var(--border);
   }
-  .tabbar a, .tabbar button {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    border: 0; background: none; color: var(--muted); font-size: 10px; line-height: 1; font-weight: 500;
-    border-radius: 10px; padding: 4px 1px; white-space: nowrap;
-  }
-  .tabbar svg { width: 21px; height: 21px; }
-  .tabbar a[aria-current="page"] { color: var(--accent-ink); background: var(--accent-soft); }
-  /* the cook call-to-action sits on the bar's edge, like a hand over the lid */
-  .tabbar a[data-nav="cook"] { overflow: visible; }
+  .tabbar a, .tabbar button { position: relative; z-index: 1; display: grid; place-items: center; place-content: center; min-width: 0; min-height: 44px; padding: 0; background: none; border: 0; color: var(--muted); border-radius: 10px; }
+  .tabbar a[aria-current="page"] { color: var(--accent-ink); background: var(--accent-soft); border-radius: 10px; }
+  .tabbar svg { width: 24px; height: 24px; }
+
+  /* the cook chip is detached, sitting over the bar's centre arc */
+  .tabbar a[data-nav="cook"] { position: relative; z-index: 2; }
+
+  .tabbar a[data-nav="cook"][aria-current="page"] { width: auto; background: none; }
   .tabbar a[data-nav="cook"] svg {
-    width: 46px; height: 46px; padding: 11px;
+    position: static;
+    width: 72px; height: 72px; padding: 18px; box-sizing: border-box;
     border-radius: 999px; color: var(--surface);
     background: var(--accent);
-    transform: translateY(-15px);
-    box-shadow: 0 6px 14px rgba(24, 26, 28, 0.4);
+    transform: translateY(-36px);
+    box-shadow: 0 8px 18px rgba(24, 26, 28, 0.4);
   }
-  .tabbar a[data-nav="cook"] span { margin-top: -10px; }
   .tabbar a[data-nav="cook"][aria-current="page"] svg { background: var(--accent); }
   body.cook-active .tabbar a[data-nav="cook"] svg {
     animation: cookCue 1.5s ease-in-out infinite;
@@ -597,7 +596,7 @@ textarea.input { height: auto; min-height: 160px; padding: 10px 12px; resize: ve
   }
   .timer-dock { bottom: calc(76px + env(safe-area-inset-bottom)); }
   body.route-cook .tabbar { display: none; }
-  body.route-cook .view { padding-bottom: 110px; }
+  body.route-cook .view { padding-bottom: 84px; }
 
   .title-row { flex-wrap: wrap; align-items: flex-start; }
   .title-row h1 { font-size: 26px; line-height: 32px; }
@@ -605,17 +604,13 @@ textarea.input { height: auto; min-height: 160px; padding: 10px 12px; resize: ve
 }
 
 @media (max-width: 520px) {
-  .view { min-width: 0; padding: 14px clamp(12px, 4vw, 18px) calc(92px + env(safe-area-inset-bottom)); }
+  .view { min-width: 0; padding: 14px clamp(12px, 4vw, 18px) calc(84px + env(safe-area-inset-bottom)); }
   .view .page { overflow-wrap: anywhere; }
   .title-row > * { min-width: 0; max-width: 100%; }
   .home-search { display: grid; grid-template-columns: minmax(0, 1fr) 44px; }
   .home-search-field { min-width: 0; }
-  .tabbar { grid-template-columns: repeat(5, minmax(0, 1fr)); height: auto; min-height: calc(64px + env(safe-area-inset-bottom)); }
-  .tabbar a, .tabbar button { min-width: 0; white-space: normal; text-align: center; line-height: 1.15; }
-  .tabbar a[data-nav="cook"] svg { width: 30px; height: 30px; padding: 5px; transform: none; box-shadow: none; }
-  .tabbar a[data-nav="cook"] span { margin-top: 0; }
-  body.cook-active .tabbar a[data-nav="cook"] svg { animation: none; }
-  body.cook-active .tabbar a[data-nav="cook"]::before { display: none; }
+  .tabbar { overflow: visible; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 52px; padding: 4px 6px calc(env(safe-area-inset-bottom)); }
+
   .timer-dock { display: grid; grid-template-columns: auto minmax(0, 1fr); }
   .timer-dock[hidden] { display: none; }
   .timer-dock .td-actions, .timer-dock [data-timer-duration] { grid-column: 1 / -1; }
@@ -633,11 +628,11 @@ textarea.input { height: auto; min-height: 160px; padding: 10px 12px; resize: ve
 /* ---------- cook cue (a hand on the lid) ---------- */
 @keyframes cookCue {
   0%, 100% {
-    transform: translateY(-15px) scale(1);
+    transform: translateY(-36px) scale(1);
     box-shadow: 0 6px 14px rgba(24, 26, 28, 0.4), 0 0 0 0 rgba(200, 170, 90, 0.32);
   }
   50% {
-    transform: translateY(-15px) scale(1.13);
+    transform: translateY(-36px) scale(1.13);
     box-shadow: 0 10px 20px rgba(24, 26, 28, 0.45), 0 0 0 7px rgba(200, 170, 90, 0.22);
   }
 }

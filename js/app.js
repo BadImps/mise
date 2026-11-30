@@ -376,16 +376,11 @@
     return [...map.values()].sort((a, b) => b.lastCompletedAt - a.lastCompletedAt);
   }
 
-  function usageTrack(recipe, ing) {
-    const n = recipe.steps.length;
-    if (!n) return '<div class="usage none"><span class="usage-steps">–</span></div>';
-    const pos = (i) => (n === 1 ? 50 : (i / (n - 1)) * 100);
-    const ticks = recipe.steps.map((s, i) => `<span class="usage-tick" style="left:${pos(i)}%"></span>`).join('');
-    const dots = (ing.steps || []).map((k) => `<span class="usage-dot" style="left:${pos(k - 1)}%"></span>`).join('');
-    const used = (ing.steps || []).join(', ');
-    return `<div class="usage${ing.steps && ing.steps.length ? '' : ' none'}">
-      <span class="usage-track" aria-hidden="true">${ticks}${dots}</span>
-      <span class="usage-steps">${used || '–'}</span>
+  function ingredientStepBadges(ing) {
+    if (!ing.steps?.length) return '';
+    return `<div class="usage ingredient-step-badges">
+      <span>Viewed in Step${ing.steps.length === 1 ? '' : 's'}</span>
+      ${ing.steps.map(step => `<span class="ingredient-step-badge">${esc(step)}</span>`).join('')}
     </div>`;
   }
 
@@ -2407,9 +2402,16 @@
           <option value="all">All recipes</option>
           <option value="low"${libraryState.calories === 'low' ? ' selected' : ''}>Lowest first (known only)</option>
           <option value="high"${libraryState.calories === 'high' ? ' selected' : ''}>Highest first (known only)</option>
+          <option value="meals"${libraryState.calories === 'meals' ? ' selected' : ''}>Meal recommendations</option>
         </select>
       </label>
       <span class="result-count" id="lib-count"></span>
+      </div>
+      <div class="panel calorie-budget">
+        <label for="lib-calorie-limit">Maximum calories per serving</label>
+        <output id="lib-calorie-value" for="lib-calorie-limit">${libraryState.calorieLimit || 500} kcal</output>
+        <input id="lib-calorie-limit" type="range" min="100" max="1200" step="25" value="${libraryState.calorieLimit || 500}" aria-describedby="lib-calorie-help" aria-valuetext="${libraryState.calorieLimit || 500} kilocalories per serving">
+        <p class="meta" id="lib-calorie-help">Move the slider to see breakfast, lunch and dinner ideas at or below this amount. This is a recipe filter, not a daily calorie target.</p>
       </div>
       <p class="collection-note">Only recipes with a clear publisher-provided per-serving figure can be sorted by calories. Importing a recipe with that nutrition information adds it to the comparison.</p>
       <details class="collection-note">
@@ -2536,6 +2538,33 @@
       const filtered = items.filter(item => matchesCourse(item.name, item.category, libraryState.category)
         && (!needle || item.hay.includes(needle)));
       const order = libraryState.calories;
+      if (order === 'meals') {
+        const limit = libraryState.calorieLimit || 500;
+        const groups = { breakfast: [], lunch: [], dinner: [] };
+        const curated = new Map([
+          ['dominican-mangu-mashed-plantains', 'breakfast'],
+          ['ackee-and-saltfish', 'breakfast'],
+          ['bahamian-conch-salad-recipe', 'lunch'],
+          ['saltfish-and-callaloo', 'lunch'],
+          ['grenadian-nutmeg-chicken-paleo', 'dinner'],
+          ['jamaican-oxtail-stew', 'dinner'],
+        ].map(([slug, meal]) => [`https://thatgirlcookshealthy.com/${slug}/`, meal]));
+        for (const item of filtered) {
+          if (item.calories == null || item.calories > limit) continue;
+          const meal = curated.get(item.sourceUrl) || Object.keys(groups).find(key =>
+            matchesCourse(item.name, item.category, key));
+          if (meal) groups[meal].push(item);
+        }
+        catalogue.innerHTML = Object.entries(groups).map(([meal, entries]) => `
+          <section class="calorie-meal" aria-labelledby="calorie-${meal}">
+            <h2 id="calorie-${meal}">${COURSE_DEFS[meal].title}</h2>
+            ${entries.length ? entries.sort((a, b) => a.calories - b.calories || a.name.localeCompare(b.name))
+              .map(item => courseRow(item, true)).join('') : '<p class="live-empty">No matching recipes at this limit.</p>'}
+          </section>`).join('');
+        const count = Object.values(groups).reduce((sum, entries) => sum + entries.length, 0);
+        $('#lib-count').textContent = `${count} meal ideas · lowest calories first`;
+        return;
+      }
       const rows = order === 'low' || order === 'high'
         ? filtered.filter(item => item.calories != null)
           .sort((a, b) => order === 'low' ? a.calories - b.calories : b.calories - a.calories)
@@ -2968,8 +2997,14 @@
     const total = recipe.totalMinutes;
 
     return `<div class="page">
+      <div class="recipe-topline">
       <div class="crumbs">
         <a href="#/library">All Recipes</a><span class="sep">/</span><span>${esc(recipe.source)}</span>
+      </div>
+        <div class="recipe-icons">
+          ${recipe.sourceUrl ? `<a class="recipe-topline-icon" href="${esc(safeUrl(recipe.sourceUrl))}" target="_blank" rel="noopener noreferrer" aria-label="Open source" title="Open source">${icon('external')}</a>` : ''}
+          <button class="recipe-print" type="button" data-action="print-recipe" aria-label="Print recipe" title="Print recipe">${icon('print')}</button>
+        </div>
       </div>
       <div class="title-row detail-title">
         <div>
@@ -2977,10 +3012,8 @@
           <p class="sub">${esc(descriptionFor(recipe))}</p>
         </div>
         <div class="title-actions">
-          <button class="btn icon ghost fav-toggle${isFavorite(recipe.id) ? ' is-on' : ''}" type="button" data-action="toggle-favorite" data-id="${esc(recipe.id)}" aria-pressed="${isFavorite(recipe.id)}" aria-label="${isFavorite(recipe.id) ? 'Remove from' : 'Save to'} favorites">${icon('star')}</button>
-          ${recipe.sourceUrl ? `<a class="btn" href="${esc(safeUrl(recipe.sourceUrl))}" target="_blank" rel="noopener noreferrer">${icon('external')}Source</a>` : ''}
+          <button class="btn ghost fav-toggle${isFavorite(recipe.id) ? ' is-on' : ''}" type="button" data-action="toggle-favorite" data-id="${esc(recipe.id)}" aria-pressed="${isFavorite(recipe.id)}" aria-label="${isFavorite(recipe.id) ? 'Remove from favourites' : 'Add to Favourites'}">${isFavorite(recipe.id) ? 'Remove from Favourites' : 'Add to Favourites'}${icon('star')}</button>
           <button class="btn" type="button" data-action="add-to-list" data-id="${esc(recipe.id)}">${icon('plus')}Add to list</button>
-          <button class="btn" type="button" data-action="print-recipe">${icon('print')}Print</button>
           <button class="btn primary" type="button" data-action="start-cook" data-id="${esc(recipe.id)}">${icon('play')}${esc(cookActionLabel(recipe))}</button>
         </div>
       </div>
@@ -3006,7 +3039,7 @@
               <span class="pill ${c.missing ? 'warn' : 'pos'}">${c.missing ? c.missing + ' source gap' + (c.missing === 1 ? '' : 's') : 'No gaps'}</span>
             </div>
             <div class="meter ${c.missing ? 'warn' : ''}"><span style="width:${c.pct}%"></span></div>
-            <div class="detail-facts">
+            <div class="detail-facts metrics-inline">
               <div class="fact"><div class="flabel">Steps</div><div class="fvalue">${recipe.stats.steps}</div></div>
               <div class="fact"><div class="flabel">Timers</div><div class="fvalue">${recipe.stats.timers}</div></div>
               <div class="fact"><div class="flabel">Total time</div><div class="fvalue${total ? '' : ' dash'}">${total ? esc(minutesText(total)) : '–'}</div></div>
@@ -3060,21 +3093,23 @@
         return `<div class="ing-row${ing.serving ? ' is-serve' : ''}">
           <div class="ing-amount">${amount ? scaledWithConversion(ing, scale) : '<span class="none">No measure</span>'}</div>
           <div class="ing-name">${esc(ing.item)}${ing.note ? `<span class="ing-note">${esc(ing.note)}</span>` : ''}${!ing.serving && !ing.steps.length ? `<span class="ing-note">No step names this</span>` : ''}</div>
-          ${ing.serving ? '<div class="usage none"><span class="usage-steps">Serve</span></div>' : usageTrack(recipe, ing)}
+          ${ing.serving ? '' : ingredientStepBadges(ing)}
         </div>`;
       }).join('');
-      return `<div class="cat-head"><span class="cat-pill ${meta.cls}">${esc(meta.label)} <span class="n">${group.items.length}</span></span></div>${rows}`;
+      return `<details class="ingredient-group" data-ingredient-group="${esc(group.key)}" open>
+        <summary class="cat-head"><span class="cat-pill ${meta.cls}">${esc(meta.label)} <span class="n">${group.items.length}</span></span></summary>
+        ${rows}
+      </details>`;
     }).join('');
 
-    const scaler = recipe.yields ? `<div class="scaler">
-      <span class="slabel">Batch</span>
-      <div class="segmented" role="group" aria-label="Scale the batch">
-        ${[0.5, 1, 1.5, 2].map((v) => `<button type="button" data-action="scale" data-scale="${v}" aria-pressed="${scale === v}">${v === 1 ? '×1' : '×' + String(v).replace('.', '.')}</button>`).join('')}
-      </div>
-    </div>` : `<span class="meta">Source gives no yield</span>`;
+    const scaler = recipe.yields ? `<label class="recipe-batch">Batch
+      <select class="input" id="recipe-batch">
+        ${[0.5, 1, 1.5, 2].map(v => `<option value="${v}"${scale === v ? ' selected' : ''}>×${v}</option>`).join('')}
+      </select>
+    </label>` : '';
 
-    return `<section class="panel" aria-labelledby="ing-title">
-      <div class="panel-head">
+    return `<section class="panel recipe-ingredients" aria-labelledby="ing-title">
+      <div class="panel-head recipe-ingredients-head">
         <h2 id="ing-title">Ingredients</h2>
         ${scaler}
       </div>
@@ -3084,7 +3119,7 @@
           ? `Amounts as written, for ${recipe.yields} servings.`
           : `Scaled ×${scale} for ${serves} servings; amounts rounded to the nearest 1/8.`}</span>
       </div>` : `<p class="meta" style="margin-bottom:12px">The source lists no yield, so these amounts stay as written.</p>`}
-      <div class="ing-cols"><span>Amount</span><span>Ingredient</span><span class="r">Used in step</span></div>
+      <div class="ing-cols"><span>Amount</span><span>Ingredient</span></div>
       ${body}
     </section>`;
   }
@@ -3109,38 +3144,38 @@
       </div>`;
     }).join('');
 
-    return `<section class="panel" aria-labelledby="steps-title">
-      <div class="panel-head">
+    return `<details class="panel recipe-fold" aria-labelledby="steps-title">
+      <summary class="panel-head">
         <h2 id="steps-title">Method</h2>
         <span class="meta">${recipe.stats.steps} steps${split ? ` / split from ${recipe.sourceBlocks} source blocks` : ''}</span>
-      </div>
+      </summary>
       <div class="step-list">${steps}</div>
-    </section>`;
+    </details>`;
   }
 
   function nutritionPanel(recipe) {
     const n = P.publishedNutrition(recipe.sourceUrl, recipe.nutrition);
     if (!n || typeof n !== 'object' || !Object.keys(n).length) return '';
     const rows = Object.entries(n).map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join('');
-    return `<section class="panel" aria-labelledby="nutrition-title">
-      <div class="panel-head">
+    return `<details class="panel recipe-fold" aria-labelledby="nutrition-title">
+      <summary class="panel-head">
         <h2 id="nutrition-title">Nutrition</h2>
         <span class="meta">as published by ${esc(recipe.source)}</span>
-      </div>
+      </summary>
       <dl class="kv">${rows}</dl>
       <p class="structure-foot">The publisher's figures, copied verbatim. Not estimated, never changed.</p>
-    </section>`;
+    </details>`;
   }
 
   function structureCard(recipe) {
     const c = coverStats(recipe);
     const extra = recipe.review.extra || [];
     const missing = recipe.review.missing || [];
-    return `<section class="panel structure-card" aria-labelledby="struct-title">
-      <div class="panel-head">
+    return `<details class="panel structure-card recipe-fold" aria-labelledby="struct-title">
+      <summary class="panel-head">
         <h2 id="struct-title">Structure check</h2>
         <span class="meta">${c.pct}%</span>
-      </div>
+      </summary>
       <div class="big">${c.named}<span> / ${c.checked}</span></div>
       <p class="lede">${esc(coverageLine(recipe))}</p>
       <div class="meter ${c.missing ? 'warn' : ''}"><span style="width:${c.pct}%"></span></div>
@@ -3155,7 +3190,7 @@
       ${missing.length ? `<div class="notice">${icon('info')}<span>The source lists ${esc(missing.join(', '))} but no step names ${missing.length === 1 ? 'it' : 'them'}. Mise leaves the step text alone and shows the gap here.</span></div>` : ''}
       ${extra.length ? `<div class="notice quiet">${icon('info')}<span>The steps name ${esc(extra.join(', '))} without listing ${extra.length === 1 ? 'it' : 'them'}. It is not added to the ingredient list.</span></div>` : ''}
       <p class="structure-foot">A dot is a step that names the ingredient. Nothing is moved into a step by inference.</p>
-    </section>`;
+    </details>`;
   }
 
   function timersCard(recipe) {
@@ -3169,21 +3204,21 @@
       </li>`;
     }).join('') : `<li><span class="tl">No timer in this source<span class="s">The step text gives no duration.</span></span></li>`;
 
-    return `<section class="panel" aria-labelledby="timers-title">
-      <div class="panel-head">
+    return `<details class="panel recipe-fold" aria-labelledby="timers-title">
+      <summary class="panel-head">
         <h2 id="timers-title">Timers</h2>
         <span class="meta">${recipe.timers.length} found</span>
-      </div>
+      </summary>
       <ul class="timer-list">${rows}</ul>
-    </section>`;
+    </details>`;
   }
 
   function sourceCard(recipe) {
-    return `<section class="panel source-card" aria-labelledby="source-title">
-      <div class="panel-head">
+    return `<details class="panel source-card recipe-fold" aria-labelledby="source-title">
+      <summary class="panel-head">
         <h2 id="source-title">Source</h2>
         <span class="meta">${recipe.kind === 'api' ? 'API record' : recipe.kind === 'schema' ? 'Schema.org' : 'Bundled'}</span>
-      </div>
+      </summary>
       <dl class="kv">
         <dt>Publisher</dt><dd>${esc(recipe.source)}</dd>
         <dt>Author</dt><dd>${recipe.author ? esc(recipe.author) : dash}</dd>
@@ -3196,7 +3231,7 @@
       <div class="source-actions">
         <a class="link-action" href="#/settings?focus=sources">Sources, credits and limits ${icon('arrow-right')}</a>
       </div>
-    </section>`;
+    </details>`;
   }
 
   /* ---------- cook ---------- */
@@ -4051,8 +4086,10 @@
         <a class="cook-back" href="#/recipe/${esc(recipe.id)}">${icon('arrow-left')}<span>${esc(recipe.name)}</span></a>
         <span class="cook-context">${esc(recipe.source)}${recipe.author ? ' / ' + esc(recipe.author) : ''} / ${recipe.stats.steps} steps</span>
         <span class="cook-clock">${icon('clock')}<span class="cook-clock-label">Time Elapsed </span><b data-elapsed>00:00</b></span>
-        <button class="btn sm" type="button" data-action="add-to-list" data-id="${esc(recipe.id)}">${icon('plus')}List</button>
-        <a class="btn sm" href="#/recipe/${esc(recipe.id)}">Exit</a>
+        <div class="cook-top-actions">
+          <button class="btn sm" type="button" data-action="add-to-list" data-id="${esc(recipe.id)}">${icon('plus')}List</button>
+          <a class="btn sm" href="#/recipe/${esc(recipe.id)}">Exit</a>
+        </div>
       </div>
       <div class="cook-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${donePct}" aria-label="Steps marked done"><span style="width:${donePct}%"></span></div>
       <div class="cook-grid">
@@ -5712,7 +5749,12 @@
       $$(`[data-action="toggle-favorite"][data-id="${CSS.escape(id)}"]`).forEach((button) => {
         button.setAttribute('aria-pressed', String(on));
         button.classList.toggle('is-on', on);
-        button.setAttribute('aria-label', (on ? 'Remove from' : 'Save to') + ' favorites');
+        if (button.classList.contains('fav-toggle') && button.textContent.trim()) {
+          [...button.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).forEach((node) => {
+            node.textContent = on ? 'Remove from Favourites' : 'Add to Favourites';
+          });
+        }
+        button.setAttribute('aria-label', (on ? 'Remove from' : 'Add to') + ' favourites');
       });
       announce((on ? 'Saved ' : 'Removed ') + recipe.name + (on ? ' to favorites.' : ' from favorites.'));
       refreshFavoritesPanel();
@@ -5937,6 +5979,7 @@
     if (action === 'clear-library') {
       libraryState.q = '';
       libraryState.calories = 'all';
+      libraryState.calorieLimit = 500;
       libraryState.source = 'all';
       libraryState.category = 'all';
       render();
@@ -6130,6 +6173,25 @@
   });
 
   document.addEventListener('change', (event) => {
+    if (event.target.id === 'recipe-batch') {
+      const recipe = getRecipe(parseRoute().parts[1]);
+      const value = Number(event.target.value);
+      if (recipe?.yields && [0.5, 1, 1.5, 2].includes(value)) {
+        const openPanels = [...document.querySelectorAll('.recipe-fold[open]')].map(el => el.getAttribute('aria-labelledby'));
+        const closedGroups = new Set([...document.querySelectorAll('.ingredient-group:not([open])')].map(el => el.dataset.ingredientGroup));
+        setScale(recipe, value);
+        render();
+        document.querySelectorAll('.recipe-fold').forEach(el => {
+          el.open = openPanels.includes(el.getAttribute('aria-labelledby'));
+        });
+        document.querySelectorAll('.ingredient-group').forEach(el => {
+          el.open = !closedGroups.has(el.dataset.ingredientGroup);
+        });
+        $('#recipe-batch')?.focus({ preventScroll: true });
+        announce('Batch scaled to ' + value + '.');
+      }
+      return;
+    }
     if (event.target.id === 'kitchen-file') {
       const file = event.target.files && event.target.files[0];
       if (file) {
@@ -6183,6 +6245,15 @@
   });
 
   document.addEventListener('input', (event) => {
+    if (event.target.id === 'lib-calorie-limit') {
+      const slider = event.target;
+      libraryState.calorieLimit = slider.valueAsNumber;
+      libraryState.calories = 'meals';
+      $('#lib-calories').value = 'meals';
+      $('#lib-calorie-value').textContent = `${slider.value} kcal`;
+      slider.setAttribute('aria-valuetext', `${slider.value} kilocalories per serving`);
+      refreshLibraryRows();
+    }
     if (event.target.id === 'lib-calories') {
       libraryState.calories = event.target.value;
       refreshLibraryRows();
